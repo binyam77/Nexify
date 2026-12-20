@@ -74,6 +74,7 @@ export default function App() {
           <Route path={ROUTES.notifications} element={<Notifications />} />
           <Route path={ROUTES.community} element={<Community />} />
           <Route path={ROUTES.settings} element={<Settings />} />
+          <Route path="/post/:id" element={<SinglePostView />} />
         </Route>
         {/* ✅ የFooter ገጾች (አሁን በRoute ሆነዋል!) */}
         <Route
@@ -108,14 +109,7 @@ export default function App() {
           }
         />
         <Route path={ROUTES.authCallback} element={<AuthCallback />} />
-        <Route
-          path="/post/:id"
-          element={
-            <RequireAuth>
-              <SinglePostView />
-            </RequireAuth>
-          }
-        />
+
         <Route
           path="/login"
           element={
@@ -141,7 +135,6 @@ export default function App() {
     </UIProvider>
   );
 }
-
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { isLoggedIn } = useAuth();

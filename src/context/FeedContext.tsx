@@ -37,9 +37,9 @@ interface FeedContextType {
   isLoadingComments: boolean;
   commentsError: string | null;
   loadComments: (postId: string) => Promise<void>;
-  loadMoreComments:(postId:string) => Promise<void>;
- hasMoreComments :Record<string, boolean>;
-  isLoadingMoreComments:boolean;
+  loadMoreComments: (postId: string) => Promise<void>;
+  hasMoreComments: Record<string, boolean>;
+  isLoadingMoreComments: boolean;
 
   incrementView: (postId: string) => void;
   toggleLike: (postId: string) => void;
@@ -85,7 +85,7 @@ export function FeedProvider({ children }: { children: ReactNode }) {
   // --- Initial feed load — extracted so the same logic backs both the
   // automatic mount-time fetch AND the user-facing Retry button (no
   // duplicated fetch/setState logic between the two call sites).
-   const retryFeed = useCallback(async (): Promise<boolean> => {
+  const retryFeed = useCallback(async (): Promise<boolean> => {
     setIsLoading(true);
     setError(null);
     try {
@@ -137,7 +137,7 @@ export function FeedProvider({ children }: { children: ReactNode }) {
     setIsLoadingMore(true);
     setLoadMoreError(null);
     try {
-           const page = await fetchFeed(nextCursorRef.current);
+      const page = await fetchFeed(nextCursorRef.current);
       // አስቀድሞ ያለ ፖስት (ከ Search የተከፈተ ወይም በገጾች መካከል የተደጋገመ) አይጨመርም
       setPosts((prev) => {
         const seen = new Set(prev.map((p) => p.id));
@@ -154,12 +154,9 @@ export function FeedProvider({ children }: { children: ReactNode }) {
   }, [isLoadingMore, hasMore]);
 
   // --- View — fire-and-forget, matches backend's non-transactional counter ---
+  // viewsCount ን server ብቻ ይቆጥራል (ልዩ ተመልካች፣ ደራሲው አይቆጠርም) — በ client
+  // ላይ +1 ማድረግ ከ server ጋር ይጋጫል፤ ስለዚህ fire-and-forget ብቻ
   const incrementView = useCallback((postId: string) => {
-    setPosts((prev) =>
-      prev.map((p) =>
-        p.id === postId ? { ...p, viewsCount: p.viewsCount + 1 } : p,
-      ),
-    );
     viewPost(postId).catch((e) => console.error("View tracking failed:", e));
   }, []);
 
@@ -261,7 +258,7 @@ export function FeedProvider({ children }: { children: ReactNode }) {
       .catch((e) => console.error("Share tracking failed:", e));
   }, []);
 
-   const loadComments = useCallback(async (postId: string) => {
+  const loadComments = useCallback(async (postId: string) => {
     setIsLoadingComments(true);
     setCommentsError(null);
     try {
@@ -277,24 +274,27 @@ export function FeedProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const loadMoreComments = useCallback(async (postId: string) => {
-    const cursor = commentsCursorRef.current[postId];
-    if (!cursor || isLoadingMoreComments) return;
-    setIsLoadingMoreComments(true);
-    try {
-      const page = await fetchComments(postId, cursor);
-      setCommentsMap((prev) => ({
-        ...prev,
-        [postId]: [...(prev[postId] || []), ...page.items],
-      }));
-      setHasMoreComments((prev) => ({ ...prev, [postId]: page.hasMore }));
-      commentsCursorRef.current[postId] = page.nextCursor;
-    } catch (e) {
-      console.error("Load more comments error:", e);
-    } finally {
-      setIsLoadingMoreComments(false);
-    }
-  }, [isLoadingMoreComments]);
+  const loadMoreComments = useCallback(
+    async (postId: string) => {
+      const cursor = commentsCursorRef.current[postId];
+      if (!cursor || isLoadingMoreComments) return;
+      setIsLoadingMoreComments(true);
+      try {
+        const page = await fetchComments(postId, cursor);
+        setCommentsMap((prev) => ({
+          ...prev,
+          [postId]: [...(prev[postId] || []), ...page.items],
+        }));
+        setHasMoreComments((prev) => ({ ...prev, [postId]: page.hasMore }));
+        commentsCursorRef.current[postId] = page.nextCursor;
+      } catch (e) {
+        console.error("Load more comments error:", e);
+      } finally {
+        setIsLoadingMoreComments(false);
+      }
+    },
+    [isLoadingMoreComments],
+  );
 
   const addComment = useCallback(
     async (postId: string, text: string): Promise<boolean> => {

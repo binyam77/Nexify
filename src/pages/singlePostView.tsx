@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { ROUTES } from "../routes";
 import { ArrowLeft, Loader2, WifiOff, RotateCw } from "lucide-react";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import PostCard from "../components/PostCard";
@@ -13,6 +14,7 @@ import type { User } from "../types";
 export default function SinglePostView() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const { posts, ensureSinglePost, incrementView } = useFeed();
   const isOnline = useOnlineStatus();
@@ -92,9 +94,12 @@ export default function SinglePostView() {
   }
 
   return (
-        <div className="relative h-dvh w-full bg-surface overflow-hidden">
+    <div className="relative h-dvh w-full bg-surface overflow-hidden">
       <button
-        onClick={() => navigate(-1)}
+        onClick={() =>
+          // በ app ውስጥ ታሪክ ካለ ወደ ኋላ፤ ሊንኩ በቀጥታ (አዲስ tab፣ የተጋራ ሊንክ) ከተከፈተ ወደ Home
+          location.key !== "default" ? navigate(-1) : navigate(ROUTES.home)
+        }
         aria-label="Back"
         className="absolute top-3 left-3 z-20 bg-black/50 rounded-full p-2 text-white"
       >
