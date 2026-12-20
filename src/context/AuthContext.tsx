@@ -35,6 +35,7 @@ export interface User {
   postsCount?: number;
   // ስም እንደገና መቀየር የሚቻልበት ጊዜ (ገደብ ከሌለ null)
   usernameNextChangeAt?: string | null;
+  displayNameNextChangeAt?: string | null;
 }
 
 interface AuthContextType {

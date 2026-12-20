@@ -12,6 +12,7 @@ interface BackendProfileResponse {
   postsCount: number;
   isFollowedByMe: boolean | null;
   usernameNextChangeAt: string | null;
+  displayNameNextChangeAt: string | null;
 }
 
 // Mirrors User's profile-shaped fields — kept separate from the full User
@@ -25,6 +26,7 @@ export interface ProfileData {
   followingCount: number;
   postsCount: number;
   usernameNextChangeAt: string | null;
+  displayNameNextChangeAt: string | null;
 }
 
 function toProfileData(dto: BackendProfileResponse): ProfileData {
@@ -37,6 +39,7 @@ function toProfileData(dto: BackendProfileResponse): ProfileData {
     followingCount: dto.followingCount,
     postsCount: dto.postsCount,
     usernameNextChangeAt: dto.usernameNextChangeAt,
+    displayNameNextChangeAt: dto.displayNameNextChangeAt,
   };
 }
 

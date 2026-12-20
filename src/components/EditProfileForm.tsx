@@ -54,6 +54,11 @@ export default function EditProfileForm({
     : null;
   const usernameLocked =
     usernameLockedUntil !== null && usernameLockedUntil > new Date();
+  const displayNameLockedUntil = user?.displayNameNextChangeAt
+    ? new Date(user.displayNameNextChangeAt)
+    : null;
+  const displayNameLocked =
+    displayNameLockedUntil !== null && displayNameLockedUntil > new Date();
   const rootRef = useRef<HTMLDivElement>(null);
   const id = useId();
 
@@ -124,7 +129,10 @@ export default function EditProfileForm({
       }
 
       await updateProfile({
-        displayName: name.trim(),
+        // የሚታየው ስም ካልተቀየረ አይላክም (የ 7 ቀን ገደብ እንዳይጀምር)
+        ...(name.trim() !== (user?.name || user?.username || "") && {
+          displayName: name.trim(),
+        }),
         // username የተቀየረ ከሆነ ብቻ ይላካል
         ...(showUsername &&
           nextUsername !== user?.username && { username: nextUsername }),
@@ -211,9 +219,16 @@ export default function EditProfileForm({
           id={`${id}-name`}
           type="text"
           value={name}
+          disabled={displayNameLocked}
           onChange={(e) => setName(e.target.value.slice(0, 20))}
-          className="w-full px-4 py-3 bg-input-bg border border-input-border focus:border-input-focus outline-none rounded-xl text-base text-input-text"
+          className="w-full px-4 py-3 bg-input-bg border border-input-border focus:border-input-focus outline-none rounded-xl text-base text-input-text disabled:opacity-60"
         />
+        {displayNameLocked && displayNameLockedUntil && (
+          <p className="mt-1 text-xs text-text-muted">
+            You can change your display name again on{" "}
+            {displayNameLockedUntil.toLocaleDateString()}.
+          </p>
+        )}
       </div>
 
       {showUsername && (
