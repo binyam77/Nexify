@@ -23,6 +23,8 @@ interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   headers?: Record<string, string>;
+  // ለትልቅ ሰቀላ (ቪዲዮ) ብቻ፤ ነባሪው 15 ሰከንድ ነው
+  timeoutMs?: number;
 }
 
 // ደካማ network ላይ request ለዘላለም እንዳይንጠለጠል
@@ -34,17 +36,26 @@ async function performFetch(
   authHeader?: string,
 ): Promise<{ ok: boolean; status: number; data: unknown }> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? REQUEST_TIMEOUT_MS,
+  );
+  const isFormData = options.body instanceof FormData;
   try {
     const response = await fetch(`${API_URL}${path}`, {
       method: options.method ?? "GET",
       headers: {
-        "Content-Type": "application/json",
+        // FormData ሲሆን browser ራሱ boundary ያለበትን Content-Type ያስቀምጣል
+        ...(isFormData ? {} : { "Content-Type": "application/json" }),
         ...(authHeader ? { Authorization: authHeader } : {}),
         ...options.headers,
       },
       credentials: "include",
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      body: isFormData
+        ? (options.body as FormData)
+        : options.body
+          ? JSON.stringify(options.body)
+          : undefined,
       signal: controller.signal,
     });
 
@@ -97,15 +108,19 @@ export async function apiClient<T>(
   // race against AuthContext's own refresh attempt (see
   // refresh-coordinator.ts's comment for why that race mattered).
   if (result.status === 401 && !explicitAuthHeader && canRefreshFor(path)) {
+    let newToken: string | null = null;
     try {
-      const newToken = await refreshAccessToken();
-      result = await performFetch(path, options, `Bearer ${newToken}`);
+      newToken = await refreshAccessToken();
     } catch (err) {
       // Session በእርግጥ ካለቀ (401/403) ብቻ እናስወጣለን፤ ጊዜያዊ ችግር (network፣ 5xx)
       // ተጠቃሚውን አያስወጣም — ዋናው 401 ስህተት ለ caller ይመለሳል
       if (err instanceof RefreshError && err.sessionInvalid) {
         notifySessionExpired();
       }
+    }
+    // ዳግም ሙከራው ራሱ ቢወድቅ (ለምሳሌ network) ስህተቱ በ 401 ስር አይደበቅም
+    if (newToken) {
+      result = await performFetch(path, options, `Bearer ${newToken}`);
     }
   }
 

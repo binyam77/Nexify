@@ -1,4 +1,5 @@
 import { apiClient } from "../lib/api-client";
+import { resolveMediaUrl } from "../lib/media-url";
 import type { FeedPost, CommentItem, CommentReply } from "../types";
 
 // ============================================================================
@@ -73,9 +74,9 @@ function toFeedPost(dto: BackendPostResponse): FeedPost {
     id: dto.id,
     userId: dto.author.userId,
     username: dto.author.username,
-    userAvatar: dto.author.avatar ?? "",
+    userAvatar: resolveMediaUrl(dto.author.avatar),
     type: firstMedia?.type === "VIDEO" ? "video" : "photo",
-    mediaUrls: dto.media.map((m) => m.url),
+    mediaUrls: dto.media.map((m) => resolveMediaUrl(m.url)).filter(Boolean),
     caption: dto.caption ?? "",
     hashtags: dto.hashtags,
     likesCount: dto.likesCount,
@@ -93,10 +94,10 @@ function toFeedPost(dto: BackendPostResponse): FeedPost {
 function toCommentReply(dto: BackendCommentResponse): CommentReply {
   return {
     id: dto.id,
-    userId:dto.author.userId,
+    userId: dto.author.userId,
     text: dto.text,
     username: dto.author.username,
-    avatar: dto.author.avatar,
+    avatar: resolveMediaUrl(dto.author.avatar) || null,
     timestamp: dto.createdAt,
   };
 }
@@ -104,10 +105,10 @@ function toCommentReply(dto: BackendCommentResponse): CommentReply {
 function toCommentItem(dto: BackendCommentResponse): CommentItem {
   return {
     id: dto.id,
-    userId:dto.author.userId,
+    userId: dto.author.userId,
     text: dto.text,
     username: dto.author.username,
-    avatar: dto.author.avatar,
+    avatar: resolveMediaUrl(dto.author.avatar) || null,
     timestamp: dto.createdAt,
     replies: (dto.replies ?? []).map(toCommentReply),
   };

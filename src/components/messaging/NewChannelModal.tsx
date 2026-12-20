@@ -6,6 +6,7 @@
 import React, { useState, useRef } from "react";
 import { ArrowLeft, Camera } from "lucide-react";
 import type { Chat } from "../../types";
+import { useAvatarUpload } from "../../hooks/useAvatarUpload";
 
 interface NewChannelModalProps {
   isOpen: boolean;
@@ -28,29 +29,18 @@ export default function NewChannelModal({
   const [bio, setBio] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { upload, isUploading, errorText } = useAvatarUpload();
 
   if (!isOpen) return null;
 
-  const validateImage = (file: File, maxMB: number) => {
-    if (!file.type.startsWith("image/")) {
-      alert("Please select a valid image file!");
-      return false;
-    }
-    if (file.size > maxMB * 1024 * 1024) {
-      alert(`File size must be under ${maxMB}MB!`);
-      return false;
-    }
-    return true;
-  };
-
-  const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
     const file = e.target.files?.[0];
-    if (!file || !validateImage(file, 5)) return;
-    const reader = new FileReader();
-    reader.onloadend = () => setAvatarUrl(reader.result as string);
-    reader.onerror = () =>
-      alert("Failed to read the selected image. Please try another file.");
-    reader.readAsDataURL(file);
+    e.target.value = "";
+    if (!file) return;
+    const url = await upload(file);
+    if (url) setAvatarUrl(url);
   };
 
   const handleRemoveAvatar = () => {
@@ -61,7 +51,7 @@ export default function NewChannelModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
-    if (!trimmedName || isSubmitting) return;
+    if (!trimmedName || isSubmitting || isUploading) return;
 
     const words = trimmedName.split(" ");
     const avatarLabel =
@@ -152,7 +142,11 @@ export default function NewChannelModal({
               onClick={() => fileInputRef.current?.click()}
               className="text-sm font-medium text-text-secondary"
             >
-              {avatarUrl ? "Change Photo" : "Add Photo"}
+              {isUploading
+                ? "Uploading…"
+                : avatarUrl
+                  ? "Change Photo"
+                  : "Add Photo"}
             </button>
             {avatarUrl && (
               <button
@@ -163,10 +157,15 @@ export default function NewChannelModal({
                 Remove
               </button>
             )}
+            {errorText && (
+              <p role="alert" className="text-xs font-medium text-error">
+                {errorText}
+              </p>
+            )}
             <input
               type="file"
               ref={fileInputRef}
-              onChange={handleAvatarFileChange}
+              onChange={(e) => void handleAvatarFileChange(e)}
               accept="image/*"
               className="hidden"
             />
@@ -217,7 +216,7 @@ export default function NewChannelModal({
         <div className="max-w-lg mx-auto">
           <button
             onClick={handleSubmit}
-            disabled={!name.trim() || isSubmitting}
+            disabled={!name.trim() || isSubmitting || isUploading}
             className="w-full py-3.5 bg-primary hover:bg-primary-hover disabled:opacity-40 disabled:hover:bg-primary text-text-on-primary text-sm font-extrabold rounded-2xl transition-all shadow-md"
           >
             Create Channel

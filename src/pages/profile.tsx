@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Trash2, ChevronLeft } from "lucide-react";
 import ShareModal from "../components/ShareModal";
 import { useFeed } from "../context/FeedContext";
@@ -20,6 +20,7 @@ import {
 } from "../api/posts.api";
 import { fetchMyProfile } from "../api/profile.api";
 import OfflineState from "../components/OfflineState";
+import { uploadAvatarImage, uploadErrorMessage } from "../lib/upload-checks";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
 // ንዑስ ክፍሎች ማስመጫ (Importing child components)
 import UserProfile from "../components/UserProfile";
@@ -30,8 +31,15 @@ import EditProfileForm from "../components/EditProfileForm";
 
 export default function Profile() {
   // --- መለያ ፍቃድ መቆጣጠሪያ (Auth System Hooks) ---
-  const { user, updateUser, profileLoadError, retryLoadProfile } = useAuth();
+  const {
+    user,
+    updateUser,
+    updateProfile,
+    profileLoadError,
+    retryLoadProfile,
+  } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     commentsMap,
     isLoadingComments,
@@ -76,6 +84,13 @@ export default function Profile() {
   useEffect(() => {
     void loadInitialMyPosts();
   }, [loadInitialMyPosts]);
+
+  // UploadModal አዲስ ፖስት ካስገባ በኋላ ዝርዝሩ ይታደሳል
+  const refreshToken = (location.state as { refreshPosts?: number } | null)
+    ?.refreshPosts;
+  useEffect(() => {
+    if (refreshToken) void loadInitialMyPosts();
+  }, [refreshToken, loadInitialMyPosts]);
 
   // ገጹ ሲከፈት ቁጥሮች ከ backend ይታደሳሉ። ዝም ብሎ ነው፣ ቢወድቅ ያለው ይቀራል
   useEffect(() => {
@@ -181,6 +196,7 @@ export default function Profile() {
   const [isDeletingPost, setIsDeletingPost] = useState(false);
 
   const [photoNotice, setPhotoNotice] = useState<string | null>(null);
+  const [isChangingPhoto, setIsChangingPhoto] = useState(false);
 
   // --- በቀጥታ የሚዲያ መጫኛ ማጣቀሻዎች (Direct profile & cover upload refs) ---
   const directPhotoInputRef = useRef<HTMLInputElement>(null);
@@ -319,12 +335,26 @@ export default function Profile() {
     editComment(postId, commentId, newText);
   };
 
-  // Storage ገና ስለሌለ ፎቶ መቀየር አይቻልም። በ memory ብቻ "ተቀየረ" ማስመሰል (refresh ላይ
-  // የሚጠፋ) ተወግዷል። Storage ሲመጣ እዚህ real upload ይገባል
-  const handleDirectPhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // የራስጌ ካሜራ አዶ፦ ፎቶ መርጦ ወዲያው ይሰቅላል እና ያስቀምጣል
+  const handleDirectPhotoChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
     e.target.value = "";
-    setPhotoNotice("Photo upload isn't available yet. Coming soon.");
-    setTimeout(() => setPhotoNotice(null), 4000);
+    if (!file || isChangingPhoto) return;
+    setIsChangingPhoto(true);
+    setPhotoNotice("Uploading photo...");
+    try {
+      const url = await uploadAvatarImage(file);
+      await updateProfile({ avatar: url });
+      setPhotoNotice(null);
+    } catch (err) {
+      console.error("Avatar change failed:", err);
+      setPhotoNotice(uploadErrorMessage(err));
+      setTimeout(() => setPhotoNotice(null), 4000);
+    } finally {
+      setIsChangingPhoto(false);
+    }
   };
 
   // --- ልጥፍ እና አስተያየቶችን ማጥፊያ ማረጋገጫ (Execute deletion verified in custom modal) ---
@@ -493,16 +523,7 @@ export default function Profile() {
         )}
       </div>
 
-
-
-
-
-
-
-
-
-
-  {/* ========================================================
+      {/* ========================================================
           MODAL: EDIT PROFILE FORM
           ======================================================== */}
       {isEditModalOpen && (
@@ -521,25 +542,12 @@ export default function Profile() {
             </h3>
           </div>
 
-         
-       
-
-
-
-
-
-
-
-
-
-
-
-              <div className="flex-1 overflow-y-auto px-5 pb-8">
+          <div className="flex-1 overflow-y-auto px-5 pb-8">
             <div className="max-w-md w-full mx-auto mt-2">
               <EditProfileForm onSaved={() => setIsEditModalOpen(false)} />
             </div>
           </div>
- </div>
+        </div>
       )}
 
       {/* ========================================================

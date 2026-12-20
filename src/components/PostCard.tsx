@@ -470,7 +470,7 @@ export default function PostCard({ post, currentUser, onView }: PostCardProps) {
       {mediaError && (
         <div className="absolute inset-0 z-10 bg-black flex flex-col items-center justify-center gap-3 text-white">
           <WifiOff className="w-10 h-10 opacity-70" />
-          <p className="text-sm opacity-80">ግንኙነት ችግር ገጥሟል</p>
+          <p className="text-sm opacity-80">Connection error</p>
           <button
             onClick={handleRetryMedia}
             className="flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 text-sm font-semibold active:scale-95 transition-transform"

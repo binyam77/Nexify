@@ -83,15 +83,7 @@ export function resetPasswordRequest(params: {
   });
 }
 
-// Authorization ራሱ በ apiClient ከ token-store ይያያዛል (ጊዜው ካለፈ በራስ-ሰር refresh ያደርጋል)
-export function changeUsernameRequest(
-  username: string,
-): Promise<MessageResponse> {
-  return apiClient<MessageResponse>("/auth/me/username", {
-    method: "PATCH",
-    body: { username },
-  });
-}
+
 
 export function changePasswordRequest(params: {
   currentPassword: string;

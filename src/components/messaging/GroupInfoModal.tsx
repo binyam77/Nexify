@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Chat, GroupMember, SelectableUser, Message } from "../../types";
 import MemberPickerModal from "./MemberPickerModal";
+import { useAvatarUpload } from "../../hooks/useAvatarUpload";
 
 interface GroupInfoModalProps {
   chat: Chat;
@@ -57,32 +58,23 @@ export default function GroupInfoModal({
     null,
   );
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const {
+    upload: uploadAvatar,
+    isUploading: isPhotoUploading,
+    errorText: photoError,
+  } = useAvatarUpload();
 
   const existingUsernames = new Set(members.map((m) => m.username));
   const invitableUsers = availableUsersForInvite.filter(
     (u) => !existingUsernames.has(u.username),
   );
 
-  const validateImage = (file: File) => {
-    if (!file.type.startsWith("image/")) {
-      alert("Please select a valid image file!");
-      return false;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      alert("File size must be under 5MB!");
-      return false;
-    }
-    return true;
-  };
-
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !validateImage(file)) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      onUpdateGroupInfo(chat.id, { avatarUrl: reader.result as string });
-    };
-    reader.readAsDataURL(file);
+    e.target.value = "";
+    if (!file) return;
+    const url = await uploadAvatar(file);
+    if (url) onUpdateGroupInfo(chat.id, { avatarUrl: url });
   };
 
   const handleSaveName = () => {
@@ -135,6 +127,7 @@ export default function GroupInfoModal({
                 onClick={() => photoInputRef.current?.click()}
                 className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-surface shadow-md border border-border flex items-center justify-center text-primary hover:bg-surface-hover transition-colors"
                 aria-label="Change group photo"
+                disabled={isPhotoUploading}
               >
                 <Camera className="w-4 h-4" />
               </button>
@@ -142,12 +135,16 @@ export default function GroupInfoModal({
             <input
               type="file"
               ref={photoInputRef}
-              onChange={handlePhotoChange}
+              onChange={(e) => void handlePhotoChange(e)}
               accept="image/*"
               className="hidden"
             />
           </div>
-
+ {photoError && (
+            <p role="alert" className="mt-2 text-xs font-medium text-error">
+              {photoError}
+            </p>
+          )}
           {/* ስም (+ እርሳስ → ✓) */}
           {isEditingName ? (
             <div className="flex items-center gap-2 mt-4 w-full max-w-xs">

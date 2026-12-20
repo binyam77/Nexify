@@ -97,6 +97,7 @@ export interface Message {
   senderAvatar?: string; // የላኪ ፎቶ URL (Group bubble ላይ ይታያል)
   pending?: boolean; // Offline queue ውስጥ እየጠበቀ ነው ወይም እየተላከ ነው (not yet server-confirmed)
   clientMessageId?: string; // Optimistic entry ን ከ real broadcast ጋር ለማዛመድ (reconciliation) ብቻ ጥቅም ላይ ይውላል — UI ላይ አይታይም
+    cached?: boolean; // ከመሣሪያ cache የተመለሰ (ገና ከ server ያልተረጋገጠ) — server ታሪክ ሲጫን ይተካል
 }
 
 export interface FeedPost {

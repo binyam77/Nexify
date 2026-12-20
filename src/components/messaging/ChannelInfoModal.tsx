@@ -17,6 +17,7 @@ import {
   Play,
 } from "lucide-react";
 import type { Chat, Message } from "../../types";
+import { useAvatarUpload } from "../../hooks/useAvatarUpload";
 
 // http(s) links ብቻ — javascript: ወዘተ አይታዩም
 const URL_REGEX = /https?:\/\/[^\s<>"']+/gi;
@@ -62,6 +63,11 @@ export default function ChannelInfoModal({
     "unsubscribe" | "delete" | null
   >(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const {
+    upload: uploadAvatar,
+    isUploading: isPhotoUploading,
+    errorText: photoError,
+  } = useAvatarUpload();
   // በ chat ውስጥ ከተጫኑት መልዕክቶች — አዲሱ መጀመሪያ
   const mediaItems = useMemo(
     () =>
@@ -101,14 +107,12 @@ export default function ChannelInfoModal({
     return true;
   };
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !validateImage(file)) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      onUpdateChannelInfo(chat.id, { avatarUrl: reader.result as string });
-    };
-    reader.readAsDataURL(file);
+    e.target.value = "";
+    if (!file) return;
+    const url = await uploadAvatar(file);
+    if (url) onUpdateChannelInfo(chat.id, { avatarUrl: url });
   };
 
   const handleSaveName = () => {
@@ -180,6 +184,7 @@ export default function ChannelInfoModal({
                 onClick={() => photoInputRef.current?.click()}
                 className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-surface shadow-md border border-border flex items-center justify-center text-primary hover:bg-surface-hover transition-colors"
                 aria-label="Change channel photo"
+                disabled={isPhotoUploading}
               >
                 <Camera className="w-4 h-4" />
               </button>
@@ -187,12 +192,16 @@ export default function ChannelInfoModal({
             <input
               type="file"
               ref={photoInputRef}
-              onChange={handlePhotoChange}
+              onChange={(e) => void handlePhotoChange(e)}
               accept="image/*"
               className="hidden"
             />
           </div>
-
+          {photoError && (
+            <p role="alert" className="mt-2 text-xs font-medium text-error">
+              {photoError}
+            </p>
+          )}
           {/* ስም (+ እርሳስ → ✓) */}
           {isEditingName ? (
             <div className="flex items-center gap-2 mt-4 w-full max-w-xs">

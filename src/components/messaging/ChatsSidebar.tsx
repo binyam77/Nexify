@@ -30,9 +30,9 @@ function getConfirmCopy(chat: Chat): {
 } {
   if (chat.type === "chat") {
     return {
-      title: "Can't delete private chats yet",
-      body: "Deleting a private chat isn't available yet. Your messages are safe.",
-      action: null,
+      title: "Delete this chat?",
+      body: "It will be removed from your list along with its messages. The other person keeps their copy.",
+      action: "Delete",
     };
   }
   if (
@@ -319,7 +319,13 @@ export default function ChatsSidebar({
               publicResults.map((chat) => (
                 <div
                   key={chat.id}
-                  className="flex items-center gap-3.5 px-4.5 py-3.5"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onSelectChat(chat.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") onSelectChat(chat.id);
+                  }}
+                  className="flex cursor-pointer items-center gap-3.5 px-4.5 py-3.5 transition-colors hover:bg-surface-hover"
                 >
                   {chat.avatarUrl ? (
                     <img
@@ -345,7 +351,10 @@ export default function ChatsSidebar({
                     </p>
                   </div>
                   <button
-                    onClick={() => onToggleJoin(chat.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleJoin(chat.id);
+                    }}
                     className="px-3.5 py-1.5 text-xs font-bold rounded-full bg-primary hover:bg-primary-hover text-text-on-primary transition-colors shrink-0"
                   >
                     {chat.type === "channel" ? "Subscribe" : "Join"}

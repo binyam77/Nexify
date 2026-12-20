@@ -36,7 +36,7 @@ export default function FollowListModal({
       cursorRef.current = page.nextCursor;
     } catch (e) {
       console.error(`Failed to load ${type}:`, e);
-      setError("መጫን አልተቻለም።");
+      setError("Installation failed.");
     } finally {
       setIsLoading(false);
     }

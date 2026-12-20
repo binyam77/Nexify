@@ -127,7 +127,12 @@ export function mapCommunityMessageToMessage(
     mediaUrl: msg.mediaUrl ?? undefined,
     mediaType: mediaTypeToLower(msg.mediaType),
     isEdited: msg.isEdited,
-    reactions: aggregateReactions(msg.reactions, currentUserId),
+    reactions: (msg.reactions ?? []).map((r) => ({
+      emoji: r.emoji,
+      count: r.count,
+      users: [],
+      mine: r.mine,
+    })),
     isPinned: msg.isPinned,
     createdAt: msg.createdAt,
     senderAvatar: msg.user.profile?.avatar ?? undefined,

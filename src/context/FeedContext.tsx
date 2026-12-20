@@ -271,7 +271,7 @@ export function FeedProvider({ children }: { children: ReactNode }) {
       commentsCursorRef.current[postId] = page.nextCursor;
     } catch (e) {
       console.error("Comments load error:", e);
-      setCommentsError("አስተያየቶች መጫን አልተቻለም።");
+      setCommentsError("Comments couldn't be loaded.");
     } finally {
       setIsLoadingComments(false);
     }

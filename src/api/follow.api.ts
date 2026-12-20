@@ -1,4 +1,5 @@
 import { apiClient } from "../lib/api-client";
+import { resolveMediaUrl } from "../lib/media-url";
 
 // Profile domain's endpoints — kept in their own file rather than
 // posts.api.ts, since Follow is not a Posts concept (same domain
@@ -29,6 +30,18 @@ interface PaginatedResult<T> {
   hasMore: boolean;
 }
 
+function withResolvedAvatars(
+  page: PaginatedResult<FollowListItem>,
+): PaginatedResult<FollowListItem> {
+  return {
+    ...page,
+    items: page.items.map((item) => ({
+      ...item,
+      avatar: resolveMediaUrl(item.avatar) || null,
+    })),
+  };
+}
+
 export function fetchFollowers(
   userId: string,
   cursor?: string,
@@ -39,7 +52,7 @@ export function fetchFollowers(
   params.set("limit", String(limit));
   return apiClient<PaginatedResult<FollowListItem>>(
     `/profile/${userId}/followers?${params.toString()}`,
-  );
+  ).then(withResolvedAvatars);
 }
 
 export function fetchFollowing(
@@ -52,5 +65,5 @@ export function fetchFollowing(
   params.set("limit", String(limit));
   return apiClient<PaginatedResult<FollowListItem>>(
     `/profile/${userId}/following?${params.toString()}`,
-  );
+  ).then(withResolvedAvatars);
 }

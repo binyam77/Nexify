@@ -25,6 +25,13 @@ export interface CommunityMessageReaction {
   user: { id: string; profile: { username: string } | null };
 }
 
+// ጠቅላላ ብዛት በ emoji እና የራሴ (የሰጡ ሰዎች ዝርዝር አይደለም)
+export interface MessageReactionSummary {
+  emoji: string;
+  count: number;
+  mine: boolean;
+}
+
 export interface CommunityMessageResponse {
   id: string;
   communityId: string;
@@ -41,7 +48,8 @@ export interface CommunityMessageResponse {
   clientMessageId: string | null;
   createdAt: string;
   updatedAt: string;
-  reactions: CommunityMessageReaction[];
+  // የሚመጣው ከ GET /communities/:id/messages (ታሪክ) ብቻ ነው፤ በቀጥታ የተላከ አዲስ መልዕክት ላይ የለም
+  reactions?: MessageReactionSummary[];
 }
 
 export interface CommunityResponse {
@@ -144,7 +152,7 @@ export function listMyCommunitiesRequest(
 // ================= LIST — SUGGESTED (discovery) =================
 export function listSuggestedCommunitiesRequest(
   accessToken: string,
-  params: PaginationParams & { type?: CommunityType; search?:string } = {},
+  params: PaginationParams & { type?: CommunityType; search?: string } = {},
 ): Promise<PaginatedResult<CommunityResponse>> {
   const qs = toQueryString({ scope: "suggested", ...params });
   return apiClient<PaginatedResult<CommunityResponse>>(`/communities${qs}`, {

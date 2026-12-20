@@ -14,6 +14,12 @@ import {
   clearPostLoginRedirect,
   suppressRedirectSave,
 } from "../lib/post-login-redirect";
+import {
+  saveCachedUser,
+  loadCachedUser,
+  clearCachedUser,
+} from "../lib/cached-user";
+import { clearAllChatCaches } from "../lib/chat-cache";
 export interface User {
   id: string;
   username: string;
@@ -27,6 +33,8 @@ export interface User {
   followersCount?: number;
   followingCount?: number;
   postsCount?: number;
+  // ስም እንደገና መቀየር የሚቻልበት ጊዜ (ገደብ ከሌለ null)
+  usernameNextChangeAt?: string | null;
 }
 
 interface AuthContextType {
@@ -78,6 +86,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAccessTokenState(null);
       setStoredToken(null); // የሞተ token በ store ውስጥ እንዳይቀር
       setUser(null);
+      clearCachedUser();
+      clearAllChatCaches();
       // ለሚቀጥለው ሰው እንዳይተላለፍ
       localStorage.removeItem("viewedPostIds");
     });
@@ -116,11 +126,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(me);
         await loadProfileData();
       } catch (err) {
-        setAccessToken(null);
-        setUser(null);
-        // Session በእርግጥ ካለቀ ብቻ (ጊዜያዊ network ችግር ዝርዝሩን አይሰርዝም)
         if (err instanceof RefreshError && err.sessionInvalid) {
+          // Session በእርግጥ አልቋል → መውጣት
+          setAccessToken(null);
+          setUser(null);
+          clearCachedUser();
+          clearAllChatCaches();
           localStorage.removeItem("viewedPostIds");
+        } else {
+          // ጊዜያዊ የኔትወርክ ችግር → ተጠቃሚው እንደገባ ይቆያል (token ዘግይቶ ይመለሳል)።
+          // ከዚህ በፊት ማንኛውም ስህተት ተጠቃሚውን ያስወጣ ነበር።
+          setUser(loadCachedUser());
         }
       } finally {
         setIsLoading(false);
@@ -128,6 +144,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     void silentRefresh();
   }, []);
+  // የተጠቃሚ መረጃ (token አይደለም) ለ ያለ-ግንኙነት ጅምር ይቀመጣል
+  useEffect(() => {
+    if (user) saveCachedUser(user);
+  }, [user]);
+
+  // ያለ ግንኙነት የተከፈተ ገጽ (user አለ፣ token የለም)፦ ግንኙነት ሲመለስ token በራሱ ይመለሳል
+  useEffect(() => {
+    if (!user || accessToken) return;
+    let cancelled = false;
+    let running = false;
+
+    const recover = async () => {
+      if (running) return;
+      running = true;
+      try {
+        const token = await refreshAccessToken();
+        if (cancelled) return;
+        setAccessToken(token);
+        const me = await meRequest(token);
+        if (cancelled) return;
+        setUser(me);
+        await loadProfileData();
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof RefreshError && err.sessionInvalid) {
+          setAccessToken(null);
+          setUser(null);
+          clearCachedUser();
+          clearAllChatCaches();
+          localStorage.removeItem("viewedPostIds");
+        }
+        // ሌላ ስህተት = አሁንም ግንኙነት የለም፤ በሚቀጥለው ሙከራ እንደገና
+      } finally {
+        running = false;
+      }
+    };
+
+    const onOnline = () => void recover();
+    const timer = setInterval(() => void recover(), 15_000);
+    window.addEventListener("online", onOnline);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener("online", onOnline);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- የ user መኖር እና የ token መኖር ብቻ ቀስቃሽ ናቸው
+  }, [user?.id, accessToken]);
 
   const login = async (email: string, password: string) => {
     const { accessToken: newToken } = await loginRequest({ email, password });
@@ -150,7 +213,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(token);
   };
 
-    const logout = async () => {
+  const logout = async () => {
     // ሆን ብሎ የወጣ ሰው ቀጥሎ ሲገባ ወደ ቀድሞው ገጽ እንዳይመለስ (session ሲያልቅ ግን ይመለሳል)
     suppressRedirectSave();
     clearPostLoginRedirect();
@@ -159,9 +222,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Logout request ቢወድቅ እንኳ (ለምሳሌ network issue)፣ local state ግን እናጸዳለን
       // ተጠቃሚው በ UI ደረጃ "logged out" ሆኖ እንዲታይ
-        } finally {
+    } finally {
       setAccessToken(null);
       setUser(null);
+      clearCachedUser();
+      clearAllChatCaches();
       localStorage.removeItem("viewedPostIds");
     }
   };
@@ -206,7 +271,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         logout,
         loginWithTokens,
-          replaceAccessToken,
+        replaceAccessToken,
         updateUser,
         updateProfile,
         updateFollowCount,

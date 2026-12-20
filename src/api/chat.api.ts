@@ -229,3 +229,14 @@ export function deleteChatMessageRequest(
     },
   );
 }
+// ================= DELETE FOR ME (DIRECT 1:1 ብቻ) =================
+// ከዝርዝሬ ማጥፋት እና የራሴን ታሪክ ማጽዳት፤ ለሌላኛው ሰው ምንም አይነካም
+export function deleteConversationRequest(
+  accessToken: string,
+  conversationId: string,
+): Promise<void> {
+  return apiClient<void>(`/conversations/${conversationId}`, {
+    method: "DELETE",
+    headers: authHeader(accessToken),
+  });
+}

@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   X,
   User,
-  AtSign,
   Mail,
   Lock,
   LogOut,
@@ -19,17 +18,11 @@ import {
   EyeOff,
   CheckCircle2,
 } from "lucide-react";
-import { changeUsernameRequest, changePasswordRequest } from "../api/auth.api";
+import { changePasswordRequest } from "../api/auth.api";
 import EditProfileForm from "../components/EditProfileForm";
 import { ApiError } from "../lib/api-client";
 
-type View =
-  | "main"
-  | "profileAccount"
-  | "editProfile"
-  | "username"
-  | "email"
-  | "password";
+type View = "main" | "profileAccount" | "editProfile" | "email" | "password";
 
 export default function Settings() {
   const [view, setView] = useState<View>("main");
@@ -49,9 +42,7 @@ export default function Settings() {
       {view === "editProfile" && (
         <EditProfileView onBack={() => setView("profileAccount")} />
       )}
-      {view === "username" && (
-        <UsernameView onBack={() => setView("profileAccount")} />
-      )}
+
       {view === "email" && (
         <EmailView onBack={() => setView("profileAccount")} />
       )}
@@ -211,21 +202,13 @@ function ProfileAccountView({
           <ListRow
             icon={<User className="w-5 h-5 text-primary" />}
             label="Edit Profile"
-            sublabel="Update your profile photo, bio and other public info."
+            sublabel="Update your photo, name, username and bio."
             onClick={() => onNavigate("editProfile")}
           />
         </ListCard>
 
         <div className="mt-4">
           <ListCard>
-            <ListRow
-              icon={<AtSign className="w-5 h-5 text-primary" />}
-              label="Username"
-              sublabel="Change your unique username."
-              trailingText={user?.username ? `@${user.username}` : undefined}
-              onClick={() => onNavigate("username")}
-            />
-            <Divider />
             <ListRow
               icon={<Mail className="w-5 h-5 text-primary" />}
               label="Email"
@@ -255,96 +238,7 @@ function EditProfileView({ onBack }: { onBack: () => void }) {
     <div>
       <SubPageHeader title="Edit Profile" onBack={onBack} />
       <div className="px-4 py-6">
-        <EditProfileForm />
-      </div>
-    </div>
-  );
-}
-// ============================================================================
-// USERNAME VIEW
-// ============================================================================
-function UsernameView({ onBack }: { onBack: () => void }) {
-  const { user, updateUser } = useAuth();
-  const [newUsername, setNewUsername] = useState("");
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const isValidFormat = /^[a-z0-9_]{3,30}$/.test(newUsername);
-
-  const handleSave = async () => {
-    setError("");
-    setSuccess("");
-    if (!isValidFormat) {
-      setError(
-        "Username must be 3–30 characters: lowercase letters, numbers, or underscore.",
-      );
-      return;
-    }
-    setIsSubmitting(true);
-    try {
-      await changeUsernameRequest(newUsername);
-      updateUser({ username: newUsername });
-      setSuccess("Username updated successfully.");
-      setTimeout(onBack, 1200);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Something went wrong.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  return (
-    <div>
-      <SubPageHeader title="Change Username" onBack={onBack} />
-      <div className="px-4 py-6 flex flex-col gap-5">
-        <div>
-          <label className="text-sm font-medium text-text-secondary">
-            Current username
-          </label>
-          <p className="text-sm text-text-secondary mt-1">
-            @{user?.username ?? "—"}
-          </p>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <label className="text-sm font-medium text-text-secondary">
-            New username
-          </label>
-          <div className="relative">
-            <span className="absolute inset-y-0 left-3 flex items-center text-text-muted text-sm">
-              @
-            </span>
-            <input
-              value={newUsername}
-              onChange={(e) => setNewUsername(e.target.value.toLowerCase())}
-              placeholder="new_username"
-              className="w-full pl-7 pr-10 py-2.5 bg-input-bg border border-input-border rounded-lg text-input-text placeholder:text-input-placeholder focus:outline-none focus:border-input-focus transition-all text-sm"
-            />
-            {newUsername.length > 0 && (
-              <span className="absolute inset-y-0 right-3 flex items-center">
-                {isValidFormat ? (
-                  <CheckCircle2 className="w-4 h-4 text-success" />
-                ) : null}
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-text-muted">
-            Username must be 3–30 characters: lowercase letters, numbers, or
-            underscore.
-          </p>
-        </div>
-
-        {error && <p className="text-sm text-error">{error}</p>}
-        {success && <p className="text-sm text-success">{success}</p>}
-
-        <button
-          onClick={handleSave}
-          disabled={isSubmitting || !newUsername}
-          className="w-full py-3 bg-primary text-text-on-primary font-semibold rounded-lg text-sm hover:bg-primary-hover active:scale-[0.98] transition-all disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          {isSubmitting ? "Saving..." : "Save Username"}
-        </button>
+        <EditProfileForm footerClassName="bg-bg" />
       </div>
     </div>
   );
@@ -616,8 +510,6 @@ function ThemeSwitch({
     </button>
   );
 }
-
-
 
 function PasswordField({
   label,

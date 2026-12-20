@@ -1,5 +1,20 @@
 import { useState, useRef, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { X, Upload } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { getStoredToken } from "../lib/token-store";
+import { uploadFileRequest } from "../api/upload.api";
+import { createPost } from "../api/posts.api";
+import {
+  checkFileBeforeUpload,
+  uploadErrorMessage,
+} from "../lib/upload-checks";
+
+// #word (ፊደል፣ ቁጥር፣ _)፤ ከ backend ደንብ (CreatePostDto) ጋር ይመሳሰላል፣ አማርኛም ይደግፋል
+function extractHashtags(text: string): string[] {
+  const found = text.match(/#[\p{L}\p{N}_]{1,50}/gu) ?? [];
+  return [...new Set(found)].slice(0, 30);
+}
 
 interface UploadModalProps {
   isOpen: boolean;
@@ -19,10 +34,30 @@ export default function UploadModal({
   const [isUploading, setIsUploading] = useState(false);
   const [isVideo, setIsVideo] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const { user, updateUser } = useAuth();
+  // ፋይሉ ተሰቅሎ createPost ከወደቀ እንደገና እንዳይሰቀል
+  const uploadedRef = useRef<{
+    file: File;
+    url: string;
+    type: "IMAGE" | "VIDEO";
+  } | null>(null);
+
+  // የ preview blob URL ሲቀየር ወይም ሲዘጋ ማስለቀቅ (memory leak)
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   useEffect(() => {
-// eslint-disable-next-line react-hooks/set-state-in-effect -- external prop (parent-picked file) ን ወደ local UI state ማስገባት ትክክለኛ pattern ነው
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- external prop (parent-picked file) ን ወደ local UI state ማስገባት ትክክለኛ pattern ነው
     if (initialFile) {
+      const problem = checkFileBeforeUpload(initialFile, "media");
+      if (problem) {
+        setError(problem);
+        return;
+      }
       setIsVideo(initialFile.type.startsWith("video/"));
       setSelectedFile(initialFile);
       setPreviewUrl(URL.createObjectURL(initialFile));
@@ -33,7 +68,14 @@ export default function UploadModal({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = ""; // ተመሳሳይ ፋይል እንደገና መምረጥ እንዲቻል
     if (!file) return;
+    const problem = checkFileBeforeUpload(file, "media");
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    uploadedRef.current = null;
     setError(null);
     setIsVideo(file.type.startsWith("video/"));
     setSelectedFile(file);
@@ -41,6 +83,7 @@ export default function UploadModal({
   };
 
   const handleClose = () => {
+    uploadedRef.current = null;
     setSelectedFile(null);
     setPreviewUrl("");
     setCaption("");
@@ -49,30 +92,48 @@ export default function UploadModal({
   };
 
   const handleSubmit = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || isUploading) return;
     setIsUploading(true);
     setError(null);
     try {
-      // TODO(object-storage): R2/S3 ሲዘጋጅ፣ selectedFile ን upload አድርገህ
-      // resulting URL ን ወደ createPost({
-      //   caption,
-      //   hashtags: caption.match(/#\w+/g) ?? [],
-      //   media: [{ url, type }],
-      // }) አስገባ
-      throw new Error("STORAGE_NOT_CONFIGURED");
-    } catch (e) {
-      if (e instanceof Error && e.message === "STORAGE_NOT_CONFIGURED") {
-        setError("ፎቶ/ቪዲዮ ማስቀመጫ (storage) ገና አልተዋቀረም — በቅርቡ ይሰራል።");
-      } else {
-        console.error("Upload failed:", e);
-        setError("ልጥፍ መስቀል አልተቻለም። እንደገና ይሞክሩ።");
+      // ቀድሞ ተሰቅሎ ከሆነ (createPost ብቻ ወድቆ ነበር) እንደገና አይሰቀልም
+      let uploaded = uploadedRef.current;
+      if (!uploaded || uploaded.file !== selectedFile) {
+        const result = await uploadFileRequest(
+          getStoredToken() ?? "",
+          selectedFile,
+          "media",
+          selectedFile.name,
+        );
+        if (result.mediaType !== "IMAGE" && result.mediaType !== "VIDEO") {
+          throw new Error("Choose a photo or a video.");
+        }
+        uploaded = {
+          file: selectedFile,
+          url: result.url,
+          type: result.mediaType,
+        };
+        uploadedRef.current = uploaded;
       }
+
+      await createPost({
+        caption: caption.trim() || undefined,
+        hashtags: extractHashtags(caption),
+        media: [{ url: uploaded.url, type: uploaded.type }],
+      });
+
+      updateUser({ postsCount: (user?.postsCount ?? 0) + 1 });
+      handleClose();
+      navigate("/profile", { state: { refreshPosts: Date.now() } });
+    } catch (e) {
+      console.error("Post failed:", e);
+      setError(uploadErrorMessage(e));
     } finally {
       setIsUploading(false);
     }
   };
 
- return (
+  return (
     <div className="fixed inset-0 z-[100] bg-bg flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
@@ -122,10 +183,11 @@ export default function UploadModal({
             )}
             <button
               onClick={() => {
+                uploadedRef.current = null;
                 setSelectedFile(null);
                 setPreviewUrl("");
               }}
-               className="absolute top-2 right-2 bg-black/50 rounded-full p-1"
+              className="absolute top-2 right-2 bg-black/50 rounded-full p-1"
             >
               <X className="w-4 h-4 text-white" />
             </button>

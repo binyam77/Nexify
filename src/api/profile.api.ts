@@ -1,4 +1,5 @@
 import { apiClient } from "../lib/api-client";
+import { resolveMediaUrl } from "../lib/media-url";
 
 interface BackendProfileResponse {
   userId: string;
@@ -10,6 +11,7 @@ interface BackendProfileResponse {
   followingCount: number;
   postsCount: number;
   isFollowedByMe: boolean | null;
+  usernameNextChangeAt: string | null;
 }
 
 // Mirrors User's profile-shaped fields — kept separate from the full User
@@ -22,6 +24,7 @@ export interface ProfileData {
   followersCount: number;
   followingCount: number;
   postsCount: number;
+  usernameNextChangeAt: string | null;
 }
 
 function toProfileData(dto: BackendProfileResponse): ProfileData {
@@ -29,10 +32,11 @@ function toProfileData(dto: BackendProfileResponse): ProfileData {
     username: dto.username,
     name: dto.displayName,
     bio: dto.bio ?? "",
-    photo: dto.avatar ?? "",
+    photo: resolveMediaUrl(dto.avatar),
     followersCount: dto.followersCount,
     followingCount: dto.followingCount,
     postsCount: dto.postsCount,
+    usernameNextChangeAt: dto.usernameNextChangeAt,
   };
 }
 
@@ -67,5 +71,3 @@ export async function fetchProfile(
     isFollowedByMe: dto.isFollowedByMe,
   };
 }
-
-

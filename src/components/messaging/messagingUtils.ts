@@ -6,7 +6,7 @@
  */
 export function isSafeMediaUrl(url: string | undefined): url is string {
   if (!url) return false;
-  return /^(?:https:\/\/|blob:|data:(?:image\/(?!svg)|video\/|audio\/|application\/pdf))/i.test(
+  return /^(?:https:\/\/|\/files\/(?:image|video|audio|pdf)\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.[a-z0-9]{2,5}$)/i.test(
     url,
   );
 }

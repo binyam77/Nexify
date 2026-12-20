@@ -4,7 +4,6 @@
  */
 
 import React, { useState, useEffect, useRef } from "react";
-import { CheckCircle } from "lucide-react";
 
 import ChatsSidebar from "../components/messaging/ChatsSidebar";
 import WelcomePane from "../components/messaging/WelcomePane";
@@ -47,14 +46,17 @@ import {
   dequeue,
   getQueue,
   setQueueOwner,
+  hydratePrivateQueue,
   generateClientMessageId,
 } from "../lib/offline-queue";
+import type { QueuedMessage } from "../lib/offline-queue";
 import {
   listMyConversationsRequest,
   createConversationRequest,
   listChatMessagesRequest,
   editChatMessageRequest,
   deleteChatMessageRequest,
+  deleteConversationRequest,
   leaveConversationRequest,
 } from "../api/chat.api";
 import {
@@ -64,7 +66,14 @@ import {
 import { useRealtime } from "../context/RealtimeContext";
 import { useConnectionGate } from "../hooks/useConnectionGate";
 import { isServerReachable } from "../lib/connection-check";
+import { ApiError } from "../lib/api-client";
 import { fetchFollowers, fetchFollowing } from "../api/follow.api";
+import { loadCachedChats, saveCachedChats } from "../lib/chat-cache";
+import {
+  loadCachedMessages,
+  saveCachedMessages,
+  removeCachedMessages,
+} from "../lib/message-cache";
 
 // ስህተቱን ለተጠቃሚ (እና ለ debug) የሚታይ አጭር ጽሑፍ ማድረግ
 function describeError(err: unknown): string {
@@ -73,6 +82,14 @@ function describeError(err: unknown): string {
     return String((err as { message: unknown }).message);
   }
   return "Unknown error";
+}
+
+// ገደብ ሲደርስ (403/429) ከ server የመጣው ምክንያት ለተጠቃሚ ይታያል
+function createFailureMessage(err: unknown, fallback: string): string {
+  return err instanceof ApiError &&
+    (err.statusCode === 403 || err.statusCode === 429)
+    ? err.message
+    : fallback;
 }
 
 // ሁሉንም ገጾች (cursor) ያመጣል — ከ 20 በላይ chat ካለ የተቀሩት እንዳይጠፉ።
@@ -183,6 +200,8 @@ export default function Community() {
   const latestSearchRef = useRef("");
   // የተቀላቀልናቸው realtime rooms — ግንኙነት ተመልሶ socket አዲስ ሲሆን ዳግም ለመቀላቀል
   const joinedRoomsRef = useRef<Set<string>>(new Set());
+  // አሁን ክፍት ያለው chat — በ search ጊዜ ያልተቀላቀለ ክፍት chat ከዝርዝሩ እንዳይጠፋ
+  const activeChatIdRef = useRef<string | null>(null);
 
   // የ server መድረስ ፍተሻ ሁለቴ እንዳይጀመር
   const checkingConnectionRef = useRef(false);
@@ -214,12 +233,25 @@ export default function Community() {
 
   // Chat list: Community (channel/group) እና Conversation (chat/privateGroup)
   // ሁለቱም ከ backend ይጫናሉ — ከታች ያሉትን effects ይመልከቱ።
-  const [chats, setChats] = useState<Chat[]>([]);
+  const [chats, setChats] = useState<Chat[]>(() => loadCachedChats(user?.id));
+  // ሁልጊዜ የአሁኑ ዝርዝር (socket handler ውስጥ ያረጀ ቅጂ እንዳይነበብ)
+  const chatsRef = useRef<Chat[]>(chats);
+  // ዝርዝሩ ውስጥ የሌለ (ለምሳሌ "ያጠፋሁት") 1:1 ውይይት አዲስ መልዕክት ሲቀበል ዝርዝሩን እንደገና ለመጫን
+  const [reloadConversationsTick, setReloadConversationsTick] = useState(0);
+  // የተመሳጠሩ ግላዊ ያልተላኩ መልዕክቶች ከመሣሪያ ሲመለሱ ይጨምራል (ዝርዝሩ እና መላኩ እንዲታደሱ)
+  const [outboxTick, setOutboxTick] = useState(0);
 
   // የመልዕክት ማከማቻ በ chat id: ከ backend (list + ቀጥታ 'message:new') እና
   // ገና ያልተላኩ ("Waiting…") መልዕክቶች ይዋሃዱበታል።
   const [messagesDb, setMessagesDb] = useState<Record<string, Message[]>>({});
   const location = useLocation();
+
+  // የ chat ዝርዝር ለ ያለ-ግንኙነት ጅምር በተጠቃሚ ተለይቶ ይቀመጣል
+  useEffect(() => {
+    if (!user) return;
+    const handle = setTimeout(() => saveCachedChats(user.id, chats), 500);
+    return () => clearTimeout(handle);
+  }, [chats, user]);
 
   // Trigger toast notification
   const triggerToast = (msg: string) => {
@@ -297,6 +329,10 @@ export default function Community() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- loadPeople በየ render ይፈጠራል፤ የተጠቃሚ id ሲቀየር ብቻ እንጫናለን
   }, [accessToken, user?.id]);
 
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
+
   // ================= LOAD COMMUNITIES: "Mine" (joined) =================
   const loadMine = async (token: string, currentUserId: string) => {
     try {
@@ -359,10 +395,12 @@ export default function Community() {
       if ((search ?? "") !== latestSearchRef.current) return;
       const suggestedChats = suggested.items.map(mapCommunitySuggestedToChat);
       setChats((prev) => {
-        const withoutSuggested = prev.filter(
-          (c) => c.isJoined || c.type === "chat",
+        const kept = prev.filter(
+          (c) =>
+            c.isJoined || c.type === "chat" || c.id === activeChatIdRef.current,
         );
-        return [...withoutSuggested, ...suggestedChats];
+        const keptIds = new Set(kept.map((c) => c.id));
+        return [...kept, ...suggestedChats.filter((c) => !keptIds.has(c.id))];
       });
     } catch (err) {
       console.error("Failed to load suggested communities:", err);
@@ -401,7 +439,9 @@ export default function Community() {
     if (!query) {
       setSuggestedError(null);
       setIsLoadingSuggested(false);
-      setChats((prev) => prev.filter((c) => c.isJoined));
+      setChats((prev) =>
+        prev.filter((c) => c.isJoined || c.id === activeChatIdRef.current),
+      );
       return;
     }
 
@@ -439,6 +479,15 @@ export default function Community() {
 
       if (mapped.clientMessageId) {
         dequeue(mapped.clientMessageId); // no-op if this send was never queued
+      }
+
+      // ዝርዝሩ ውስጥ የሌለ 1:1 ውይይት (ለምሳሌ ቀድሞ "ያጠፋሁት") አዲስ መልዕክት ሲቀበል ዝርዝሩ ይታደሳል
+      if (
+        payload.scope === "conversation" &&
+        !mapped.isSentByMe &&
+        !chatsRef.current.some((c) => c.id === payload.targetId)
+      ) {
+        setReloadConversationsTick((t) => t + 1);
       }
 
       setMessagesDb((prev) => {
@@ -530,11 +579,93 @@ export default function Community() {
       );
     }
 
+    // ሌላ ሰው መልዕክት ሲያስተካክል/ሲሰርዝ/ሲሰቅል/emoji ሲሰጥ — ወዲያው በ chat ውስጥ ይታደሳል
+    function handleMessageUpdated(payload: {
+      targetId: string;
+      messageId: string;
+      text: string | null;
+      isEdited: boolean;
+      isPinned?: boolean;
+    }) {
+      setMessagesDb((prev) => {
+        const list = prev[payload.targetId];
+        if (!list || !list.some((m) => m.id === payload.messageId)) return prev;
+        return {
+          ...prev,
+          [payload.targetId]: list.map((m) =>
+            m.id === payload.messageId
+              ? {
+                  ...m,
+                  text: payload.text ?? "",
+                  isEdited: payload.isEdited,
+                  ...(payload.isPinned !== undefined && {
+                    isPinned: payload.isPinned,
+                  }),
+                }
+              : m,
+          ),
+        };
+      });
+    }
+
+    function handleMessageDeleted(payload: {
+      targetId: string;
+      messageId: string;
+    }) {
+      setMessagesDb((prev) => {
+        const list = prev[payload.targetId];
+        if (!list || !list.some((m) => m.id === payload.messageId)) return prev;
+        return {
+          ...prev,
+          [payload.targetId]: list.filter((m) => m.id !== payload.messageId),
+        };
+      });
+    }
+
+    function handleMessageReaction(payload: {
+      targetId: string;
+      messageId: string;
+      actorUserId: string;
+      actorEmoji: string | null;
+      counts: { emoji: string; count: number }[];
+    }) {
+      const actorIsMe = payload.actorUserId === user!.id;
+      setMessagesDb((prev) => {
+        const list = prev[payload.targetId];
+        if (!list || !list.some((m) => m.id === payload.messageId)) return prev;
+        return {
+          ...prev,
+          [payload.targetId]: list.map((m) => {
+            if (m.id !== payload.messageId) return m;
+            const previous = m.reactions ?? [];
+            return {
+              ...m,
+              reactions: payload.counts.map((c) => ({
+                emoji: c.emoji,
+                count: c.count,
+                users: [],
+                // የእኔ ድርጊት ከሆነ (ሌላ tab ላይም) ከ server እናውቃለን፤ የሌላ ሰው ከሆነ የራሴን እንደነበረ እናቆየዋለን
+                mine: actorIsMe
+                  ? payload.actorEmoji === c.emoji
+                  : (previous.find((r) => r.emoji === c.emoji)?.mine ?? false),
+              })),
+            };
+          }),
+        };
+      });
+    }
+
     socket.on("message:new", handleMessageNew);
+    socket.on("message:updated", handleMessageUpdated);
+    socket.on("message:deleted", handleMessageDeleted);
+    socket.on("message:reaction", handleMessageReaction);
     socket.on("typing:start", handleTypingStart);
     socket.on("typing:stop", handleTypingStop);
     return () => {
       socket.off("message:new", handleMessageNew);
+      socket.off("message:updated", handleMessageUpdated);
+      socket.off("message:deleted", handleMessageDeleted);
+      socket.off("message:reaction", handleMessageReaction);
       socket.off("typing:start", handleTypingStart);
       socket.off("typing:stop", handleTypingStop);
     };
@@ -634,14 +765,18 @@ export default function Community() {
           mediaUrl: m.mediaUrl,
           mediaType: m.mediaType,
           clientMessageId: m.clientMessageId,
-        }).catch((err) => {
-          console.error(
-            "Retry from offline queue failed, will retry again later:",
-            err,
-          );
-        });
-        // Not dequeued here — handleMessageNew dequeues once the server
-        // actually confirms the message (persisted or already-was).
+        })
+          .then((saved) => {
+            // server አረጋግጧል → ከ outbox ውጣ፣ "Waiting…" ወደ እውነተኛ መልዕክት
+            dequeue(m.clientMessageId);
+            reconcileSent(m.scope, m.targetId, saved);
+          })
+          .catch((err) => {
+            console.error(
+              "Retry from offline queue failed, will retry again later:",
+              err,
+            );
+          });
       });
     };
 
@@ -666,7 +801,7 @@ export default function Community() {
     };
 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sendMessage is recreated every render; flushQueue reads current values via closure each time this effect re-runs on socket identity change
-  }, [socket]);
+  }, [socket, outboxTick]);
 
   // Return formatted timestamp showing date and time
   const getFormattedDateTime = () => {
@@ -714,8 +849,8 @@ export default function Community() {
           : c,
       ),
     );
+    if (user) removeCachedMessages(user.id, chatId);
     if (activeChatId === chatId) setActiveChatId(null);
-    triggerToast("👋 You left the group.");
   };
 
   const handleUpdateGroupInfo = async (
@@ -746,7 +881,6 @@ export default function Community() {
     setChats((prev) =>
       prev.map((c) => (c.id === chatId ? { ...c, ...updates } : c)),
     );
-    triggerToast("✅ Group updated!");
   };
 
   // ማጥፋት — ትርጉሙ በ chat ዓይነት ይለያል፦
@@ -759,10 +893,6 @@ export default function Community() {
     const target = chats.find((c) => c.id === chatId);
     if (!target) return;
 
-    if (target.type === "chat") {
-      triggerToast("Private chats can't be deleted yet.");
-      return;
-    }
     if (!accessToken || !requireConnection()) return;
 
     if (isCommunityChat(target) && !target.isCreatedByMe) {
@@ -773,6 +903,9 @@ export default function Community() {
     try {
       if (isCommunityChat(target)) {
         await deleteCommunityRequest(accessToken, chatId);
+      } else if (target.type === "chat") {
+        // 1:1 — ከዝርዝሬ ማጥፋት እና የራሴን ታሪክ ማጽዳት (ሌላኛው ሰው አይነካም)
+        await deleteConversationRequest(accessToken, chatId);
       } else {
         // private group — መውጣት (የመጨረሻው አባል ሲወጣ server ውይይቱን ያጠፋል)
         await leaveConversationRequest(accessToken, chatId);
@@ -790,12 +923,18 @@ export default function Community() {
       return updated;
     });
     loadedChatsRef.current.delete(chatId);
-    joinedRoomsRef.current.delete(`community:${chatId}`);
-    joinedRoomsRef.current.delete(`conversation:${chatId}`);
+    if (user) removeCachedMessages(user.id, chatId);
+    if (target.type === "chat") {
+      // ለዚህ ውይይት ያልተላኩ መልዕክቶች ከተሰረዘ በኋላ አይላኩም
+      getQueue()
+        .filter((q) => q.targetId === chatId)
+        .forEach((q) => dequeue(q.clientMessageId));
+      // ክፍሉ ውስጥ ይቆያል፦ ሌላኛው ሰው አዲስ መልዕክት ሲልክ ወዲያው እንዲደርስ
+    } else {
+      joinedRoomsRef.current.delete(`community:${chatId}`);
+      joinedRoomsRef.current.delete(`conversation:${chatId}`);
+    }
     if (activeChatId === chatId) setActiveChatId(null);
-    triggerToast(
-      isCommunityChat(target) ? "Deleted successfully!" : "You left the group.",
-    );
   };
 
   // "እየጻፈ ነው" ምልክት ለሌሎች ይላካል (Socket.IO)፤ ከ 2 ሰከንድ ጸጥታ በኋላ ይቆማል
@@ -824,14 +963,36 @@ export default function Community() {
     );
 
     const target = chats.find((c) => c.id === chatId);
+
+    // ገና ያልተላኩ ("Waiting…") መልዕክቶች ወዲያው ይታዩ — ታሪኩ እስኪጫን ወይም ያለ ግንኙነትም
+    const queued = pendingMessagesFor(chatId);
+    // ቀደም ሲል የተቀመጡ የቅርብ መልዕክቶች (በዚህ ክፍለ ጊዜ ገና ካልተጫነ ብቻ) — ያለ ግንኙነትም ወዲያው ይታያሉ
+    const cached =
+      user &&
+      isCommunityChat(target) && // የ 1:1 እና private group መልዕክት በመሣሪያ ላይ አይቀመጥም
+      (messagesDb[chatId]?.length ?? 0) === 0
+        ? loadCachedMessages(user.id, chatId).map((m) => ({
+            ...m,
+            cached: true,
+          }))
+        : [];
+    if (cached.length > 0 || queued.length > 0) {
+      setMessagesDb((prev) => ({
+        ...prev,
+        [chatId]: mergeHistory(cached, prev[chatId] ?? [], queued),
+      }));
+    }
+
     if (!accessToken || !user) return;
 
     if (isCommunityChat(target)) {
-      try {
-        await joinRoom("community", chatId);
-        joinedRoomsRef.current.add(`community:${chatId}`);
-      } catch (err) {
-        console.error("Failed to join realtime room:", err);
+      if (target?.isJoined) {
+        try {
+          await joinRoom("community", chatId);
+          joinedRoomsRef.current.add(`community:${chatId}`);
+        } catch (err) {
+          console.error("Failed to join realtime room:", err);
+        }
       }
       if (loadedChatsRef.current.has(chatId)) return;
       try {
@@ -849,7 +1010,8 @@ export default function Community() {
           ...prev,
           [chatId]: mergeHistory(
             mapped,
-            prev[chatId] ?? [],
+            // ከ cache የመጡት በ server ታሪክ ይተካሉ (ካልተወገዱ እንደ ተጨማሪ ተደራርበው ቅደም ተከተል ይበላሻል)
+            (prev[chatId] ?? []).filter((m) => !m.cached),
             pendingMessagesFor(chatId),
           ),
         }));
@@ -892,7 +1054,8 @@ export default function Community() {
           ...prev,
           [chatId]: mergeHistory(
             mapped,
-            prev[chatId] ?? [],
+            // ከ cache የመጡት በ server ታሪክ ይተካሉ (ካልተወገዱ እንደ ተጨማሪ ተደራርበው ቅደም ተከተል ይበላሻል)
+            (prev[chatId] ?? []).filter((m) => !m.cached),
             pendingMessagesFor(chatId),
           ),
         }));
@@ -1011,7 +1174,7 @@ export default function Community() {
                 ? mapped.text || "📷 Media"
                 : mapped.text,
               lastMsgSender: mapped.senderName,
-                            lastMsgTime: mapped.time,
+              lastMsgTime: mapped.time,
               lastActivityAt: mapped.createdAt ?? c.lastActivityAt,
             }
           : c,
@@ -1057,7 +1220,7 @@ export default function Community() {
       [activeChatId]: [...(prev[activeChatId] || []), optimisticMsg],
     }));
 
-    const queued = {
+    const queued: QueuedMessage = {
       clientMessageId,
       scope,
       targetId: activeChatId,
@@ -1071,7 +1234,14 @@ export default function Community() {
     // ግንኙነት የለም/ደካማ → "Waiting…" ሆኖ ይቆያል፤ ሲመለስ በራሱ ይላካል
     if (!isConnected) {
       if (!savedToOutbox) {
-        triggerToast(" Couldn't keep this message while offline.");
+        // ማስቀመጥ ካልተቻለ (ማከማቻ ሞልቷል) የሐሰት "Waiting…" መልዕክት አይቀርም
+        setMessagesDb((prev) => ({
+          ...prev,
+          [activeChatId]: (prev[activeChatId] || []).filter(
+            (m) => m.clientMessageId !== clientMessageId,
+          ),
+        }));
+        triggerToast("Couldn't keep this message while offline.");
       }
       return;
     }
@@ -1215,8 +1385,6 @@ export default function Community() {
         return c;
       }),
     );
-
-    triggerToast(" Message deleted successfully!");
   };
   // Pin/Unpin message toggle (Group/Channel ብቻ)
   const handlePinMessage = async (messageId: string) => {
@@ -1326,23 +1494,24 @@ export default function Community() {
     }
 
     setChats((prev) =>
-      prev.map((c) => {
-        if (c.id === chatId) {
-          triggerToast(` You have successfully joined "${c.name}"!`);
-          return {
-            ...c,
-            isJoined: true,
-            membersCount: c.membersCount + 1,
-            unreadCount: 0,
-          };
-        }
-        return c;
-      }),
+      prev.map((c) =>
+        c.id === chatId
+          ? {
+              ...c,
+              isJoined: true,
+              membersCount: c.membersCount + 1,
+              unreadCount: 0,
+            }
+          : c,
+      ),
     );
 
     // ይህ chat አሁን ክፍት ከሆነ ታሪኩ እና room ወዲያው ይጫናሉ፤ አለዚያ ሲከፈት ይጫናሉ
     // (ከዚህ በፊት ባዶ [] ተቀምጦ ታሪኩ ሳይጫን ይቀር ነበር)
-    if (activeChatId === chatId) void handleSelectChat(chatId);
+    void joinRoomTracked("community", chatId);
+    if (activeChatId === chatId && !loadedChatsRef.current.has(chatId)) {
+      void handleSelectChat(chatId);
+    }
   };
 
   // Group ላይ አዲስ አባላት መጨመር — ባለቤት ብቻ (backend ደግሞ ያረጋግጣል)።
@@ -1367,9 +1536,6 @@ export default function Community() {
               : c,
           ),
         );
-        triggerToast(`Added ${added} member${added > 1 ? "s" : ""}.`);
-      } else {
-        triggerToast("They are already members.");
       }
     } catch (err) {
       console.error("Failed to invite members:", err);
@@ -1425,15 +1591,15 @@ export default function Community() {
       void joinRoomTracked("community", finalChat.id);
       setPickedMembers([]);
 
-      triggerToast(
-        inviteFailed
-          ? `Group "${finalChat.name}" created, but members couldn't be added.`
-          : `Group "${finalChat.name}" created successfully!`,
-      );
+      if (inviteFailed) {
+        triggerToast("Group created, but members couldn't be added.");
+      }
       return true;
     } catch (err) {
       console.error("Failed to create group:", err);
-      triggerToast(" Failed to create group. Please try again.");
+      triggerToast(
+        createFailureMessage(err, "Failed to create group. Please try again."),
+      );
       return false;
     }
   };
@@ -1465,11 +1631,15 @@ export default function Community() {
       setMessagesDb((prev) => ({ ...prev, [finalChat.id]: [] }));
       setActiveChatId(finalChat.id);
       void joinRoomTracked("community", finalChat.id);
-      triggerToast(` Channel "${finalChat.name}" created successfully!`);
       return true;
     } catch (err) {
       console.error("Failed to create channel:", err);
-      triggerToast(" Failed to create channel. Please try again.");
+      triggerToast(
+        createFailureMessage(
+          err,
+          "Failed to create channel. Please try again.",
+        ),
+      );
       return false;
     }
   };
@@ -1492,7 +1662,6 @@ export default function Community() {
     );
     if (existingChat) {
       void handleSelectChat(existingChat.id); // ታሪክ ይጭናል፣ room ይገባል
-      triggerToast(` Chat opened with ${otherUser.name}`);
       return;
     }
 
@@ -1545,12 +1714,66 @@ export default function Community() {
       joinRoom("conversation", newChat.id)
         .then(() => joinedRoomsRef.current.add(`conversation:${newChat.id}`))
         .catch((err) => console.error("Failed to join realtime room:", err));
-      triggerToast(`Secure conversation started with ${otherUser.name}`);
     } catch (err) {
       console.error("Failed to start chat:", err);
       triggerToast(" Failed to start chat. Please try again.");
     }
   };
+
+  // የተከፈተው Channel/Group የቅርብ መልዕክቶች ለ ያለ-ግንኙነት ጅምር ይቀመጣሉ።
+  // የ 1:1 እና private group (ግላዊ) መልዕክት በፍጹም አይቀመጥም።
+  // የሚቀመጠው ታሪኩ ከ server የተጫነ chat ብቻ ነው
+  useEffect(() => {
+    if (!user || !activeChatId) return;
+    const active = chats.find((c) => c.id === activeChatId);
+    if (!isCommunityChat(active)) return;
+    if (!loadedChatsRef.current.has(activeChatId)) return;
+    const messages = messagesDb[activeChatId];
+    if (!messages) return;
+    const handle = setTimeout(
+      () => saveCachedMessages(user.id, activeChatId, messages),
+      800,
+    );
+    return () => clearTimeout(handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- የ user id እና የተከፈተው chat/መልዕክቶች ብቻ ቀስቃሽ ናቸው
+  }, [messagesDb, activeChatId, chats, user?.id]);
+
+  useEffect(() => {
+    chatsRef.current = chats;
+  }, [chats]);
+
+  // የጠፋ 1:1 ውይይት አዲስ መልዕክት ሲቀበል የውይይት ዝርዝሩ እንደገና ይጫናል
+  useEffect(() => {
+    if (reloadConversationsTick === 0 || !accessToken || !user) return;
+    void loadConversations(accessToken, user.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- tick ሲቀየር ብቻ
+  }, [reloadConversationsTick]);
+  // የተመሳጠሩ ግላዊ ያልተላኩ መልዕክቶች ከመሣሪያ ወደ memory ይመለሳሉ (ገጽ ሲጫን)
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    void hydratePrivateQueue().then(() => {
+      if (!cancelled) setOutboxTick((t) => t + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- የተጠቃሚ id ሲቀየር ብቻ
+  }, [user?.id]);
+
+  // ከተመለሱ በኋላ "Waiting…" መልዕክቶች በ chat ውስጥ እንዲታዩ
+  useEffect(() => {
+    if (outboxTick === 0) return;
+    const chatIds = new Set(getQueue().map((q) => q.targetId));
+    if (chatIds.size === 0) return;
+    setMessagesDb((prev) => {
+      const next = { ...prev };
+      chatIds.forEach((id) => {
+        next[id] = mergeHistory([], prev[id] ?? [], pendingMessagesFor(id));
+      });
+      return next;
+    });
+  }, [outboxTick]);
   // Profile >> Community chat redirect  +  Notifications >> Community redirect
   useEffect(() => {
     const state = location.state as {
@@ -1589,12 +1812,14 @@ export default function Community() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeChatId, isCreateFlowOpen]);
   return (
-    <div className="flex w-full h-screen overflow-hidden bg-gray-50 text-gray-900 font-sans relative">
+    <div className="flex w-full h-[var(--app-height,100dvh)] overflow-hidden bg-gray-50 text-gray-900 font-sans relative">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 bg-gray-900 border border-gray-800 text-white font-extrabold text-xs md:text-sm px-5 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 z-[100] animate-bounce select-none">
-          <CheckCircle className="w-5 h-5 text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
+        <div
+          role="alert"
+          className="fixed top-5 left-1/2 z-[100] max-w-[90%] -translate-x-1/2 select-none rounded-xl border border-error-border bg-error-light px-4 py-3 text-sm font-medium text-error shadow-lg"
+        >
+          {toastMessage}
         </div>
       )}
 

@@ -24,6 +24,7 @@ import ShareModal from "../components/ShareModal";
 import { Trash2, Grid } from "lucide-react";
 import FollowListModal from "../components/FollowListModal";
 import LinkifiedText from "../components/LinkifiedText";
+import ImageViewer from "../components/ImageViewer";
 import { useUI } from "../context/UIContext";
 interface OtherProfileData {
   userId: string;
@@ -40,7 +41,7 @@ interface OtherProfileData {
 export default function UserProfile() {
   const { username } = useParams<{ username: string }>();
   const navigate = useNavigate();
-    const { user, updateFollowCount } = useAuth();
+  const { user, updateFollowCount } = useAuth();
   const {
     commentsMap,
     isLoadingComments,
@@ -82,6 +83,8 @@ export default function UserProfile() {
   } | null>(null);
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
   const [selectedMediaSrc, setSelectedMediaSrc] = useState<string | null>(null);
+  const [isPhotoViewerOpen, setIsPhotoViewerOpen] = useState(false);
+  const closePhotoViewer = useCallback(() => setIsPhotoViewerOpen(false), []);
   const { setFullscreenModalOpen } = useUI();
   useEffect(() => {
     setFullscreenModalOpen(!!selectedPostId);
@@ -400,11 +403,18 @@ export default function UserProfile() {
         <div className="flex items-center justify-between mb-5">
           <div className="w-24 h-24 md:w-28 md:h-28 rounded-full border-4 border-bg shadow-xl overflow-hidden shrink-0 bg-primary-light flex items-center justify-center">
             {otherProfile.photo ? (
-              <img
-                src={otherProfile.photo}
-                alt={otherProfile.name}
-                className="w-full h-full object-cover"
-              />
+              <button
+                type="button"
+                onClick={() => setIsPhotoViewerOpen(true)}
+                aria-label="View profile photo"
+                className="w-full h-full"
+              >
+                <img
+                  src={otherProfile.photo}
+                  alt={otherProfile.name}
+                  className="w-full h-full object-cover"
+                />
+              </button>
             ) : (
               <div className="w-full h-full bg-[#198dfe] flex items-center justify-center text-white text-3xl font-bold">
                 {otherProfile.name.charAt(0).toUpperCase()}
@@ -491,7 +501,7 @@ export default function UserProfile() {
 
         <button
           onClick={scrollToPosts}
-         className="-mx-4 w-[calc(100%+2rem)] md:mx-0 md:w-full flex items-center justify-center gap-1.5 border-b  border-border py-3 text-xs font-black uppercase tracking-wider text-primary"
+          className="-mx-4 w-[calc(100%+2rem)] md:mx-0 md:w-full flex items-center justify-center gap-1.5 border-b  border-border py-3 text-xs font-black uppercase tracking-wider text-primary"
         >
           <Grid className="w-3.5 h-3.5" />
           <span>Videos</span>
@@ -574,6 +584,13 @@ export default function UserProfile() {
           handleEditComment={editComment}
           handleNavigateToUserProfile={() => {}}
           formatCount={formatCount}
+        />
+      )}
+      {isPhotoViewerOpen && otherProfile.photo && (
+        <ImageViewer
+          src={otherProfile.photo}
+          alt={otherProfile.name}
+          onClose={closePhotoViewer}
         />
       )}
       <ShareModal
