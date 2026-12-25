@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 
 import ChatsSidebar from "../components/messaging/ChatsSidebar";
 import WelcomePane from "../components/messaging/WelcomePane";
@@ -240,6 +240,8 @@ export default function Community() {
   const [reloadConversationsTick, setReloadConversationsTick] = useState(0);
   // የተመሳጠሩ ግላዊ ያልተላኩ መልዕክቶች ከመሣሪያ ሲመለሱ ይጨምራል (ዝርዝሩ እና መላኩ እንዲታደሱ)
   const [outboxTick, setOutboxTick] = useState(0);
+  // 1:1 ውይይት፦ ሌላኛው ሰው እስከ መቼ እንዳነበበ (በ conversation id)
+  const [readUpTo, setReadUpTo] = useState<Record<string, string>>({});
 
   // የመልዕክት ማከማቻ በ chat id: ከ backend (list + ቀጥታ 'message:new') እና
   // ገና ያልተላኩ ("Waiting…") መልዕክቶች ይዋሃዱበታል።
@@ -363,6 +365,13 @@ export default function Community() {
       const items = await fetchAllPages((cursor) =>
         listMyConversationsRequest(token, { cursor, limit: 50 }),
       );
+      setReadUpTo((prev) => {
+        const next = { ...prev };
+        for (const item of items) {
+          if (item.otherLastReadAt) next[item.id] = item.otherLastReadAt;
+        }
+        return next;
+      });
       const conversationChats = items.map((item) => ({
         ...mapConversationListItemToChat(item, currentUserId),
         lastActivityAt: item.lastMessage?.createdAt ?? item.createdAt,
@@ -655,6 +664,17 @@ export default function Community() {
       });
     }
 
+    function handleMessageRead(payload: {
+      scope: string;
+      targetId: string;
+      userId: string;
+      at: string;
+    }) {
+      if (payload.scope !== "conversation" || payload.userId === user!.id) return;
+      setReadUpTo((prev) => ({ ...prev, [payload.targetId]: payload.at }));
+    }
+
+    socket.on("message:read", handleMessageRead);
     socket.on("message:new", handleMessageNew);
     socket.on("message:updated", handleMessageUpdated);
     socket.on("message:deleted", handleMessageDeleted);
@@ -663,6 +683,7 @@ export default function Community() {
     socket.on("typing:stop", handleTypingStop);
     return () => {
       socket.off("message:new", handleMessageNew);
+      socket.off("message:read", handleMessageRead);
       socket.off("message:updated", handleMessageUpdated);
       socket.off("message:deleted", handleMessageDeleted);
       socket.off("message:reaction", handleMessageReaction);
@@ -1038,6 +1059,9 @@ export default function Community() {
       } catch (err) {
         console.error("Failed to join realtime room:", err);
       }
+      markRead("conversation", chatId).catch(() => {
+        /* best-effort */
+      });
       if (loadedChatsRef.current.has(chatId)) return;
       try {
         const result = await listChatMessagesRequest(accessToken, chatId);
@@ -1799,7 +1823,23 @@ export default function Community() {
   }, [location.state]);
   // Active selected room details
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
-  const activeMessages = activeChatId ? messagesDb[activeChatId] || [] : [];
+  const storedMessages = activeChatId ? messagesDb[activeChatId] : undefined;
+  const readAt =
+    activeChat?.type === "chat" ? readUpTo[activeChat.id] : undefined;
+  // useMemo፦ በየ render አዲስ ዝርዝር እንዳይፈጠር (auto-scroll እንዳይረበሽ)
+  const activeMessages = useMemo(() => {
+    const list = storedMessages ?? [];
+    if (!readAt) return list;
+    const readTime = Date.parse(readAt);
+    return list.map((m) =>
+      m.isSentByMe &&
+      !m.pending &&
+      m.createdAt &&
+      Date.parse(m.createdAt) <= readTime
+        ? { ...m, seen: true }
+        : m,
+    );
+  }, [storedMessages, readAt]);
 
   // Channel/ Group/Chat  ውስጥ ሲገባ BottomNav መደበክ
   const { setFullscreenModalOpen } = useUI();

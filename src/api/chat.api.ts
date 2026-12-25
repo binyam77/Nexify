@@ -51,6 +51,7 @@ export interface ConversationListItem extends ConversationResponse {
   unreadCount: number;
   lastMessage: ChatMessageResponse | null;
   otherParticipants: ConversationParticipant[];
+  otherLastReadAt?: string | null; // DIRECT ብቻ
 }
 
 // GET /conversations/:id — ConversationsService.findOne's extra fields

@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useRef } from "react";
-import { Search, Plus, Globe, Trash2 } from "lucide-react";
+import { ArrowLeft, Search, Plus, Globe, Trash2 } from "lucide-react";
 import type { Chat } from "../../types";
 
 interface ChatsSidebarProps {
@@ -171,10 +171,22 @@ export default function ChatsSidebar({
       </header>
 
       {/* የፍለጋ ሳጥን (Search Bar) — Chats tab: local/private filter, Communities tab: public backend search */}
-      <div className="px-4 py-3 bg-input-bg shadow-sm shrink-0">
-        <div className="relative">
+      <div className="px-4 py-3 bg-input-bg shadow-sm shrink-0 flex items-center gap-2">
+        {isSearching && (
+          <button
+            type="button"
+            onClick={() => onSuggestedSearchChange?.("")}
+            aria-label="Back to chats"
+            className="-ml-1 shrink-0 rounded-full p-1.5 text-icon-primary hover:bg-surface-hover"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+        )}
+        <div className="relative flex-1">
           <input
-            type="search"
+            type="text"
+            inputMode="search"
+            enterKeyHint="search"
             value={searchQuery}
             onChange={(e) => onSuggestedSearchChange?.(e.target.value)}
             placeholder="Search communities..."
