@@ -57,6 +57,7 @@ import {
   editChatMessageRequest,
   deleteChatMessageRequest,
   deleteConversationRequest,
+  deleteConversationForEveryoneRequest,
   leaveConversationRequest,
 } from "../api/chat.api";
 import {
@@ -670,10 +671,28 @@ export default function Community() {
       userId: string;
       at: string;
     }) {
-      if (payload.scope !== "conversation" || payload.userId === user!.id) return;
+      if (payload.scope !== "conversation" || payload.userId === user!.id)
+        return;
       setReadUpTo((prev) => ({ ...prev, [payload.targetId]: payload.at }));
     }
 
+    // ሌላኛው ሰው ውይይቱን ለሁለቱም ሲያጠፋ — ከዝርዝሬ እና ከማያዬ ወዲያው ይወገዳል
+    function handleConversationCleared(payload: { targetId: string }) {
+      const id = payload.targetId;
+      setChats((prev) => prev.filter((c) => c.id !== id));
+      setMessagesDb((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      loadedChatsRef.current.delete(id);
+      getQueue()
+        .filter((q) => q.targetId === id)
+        .forEach((q) => dequeue(q.clientMessageId));
+      setActiveChatId((current) => (current === id ? null : current));
+    }
+
+    socket.on("conversation:cleared", handleConversationCleared);
     socket.on("message:read", handleMessageRead);
     socket.on("message:new", handleMessageNew);
     socket.on("message:updated", handleMessageUpdated);
@@ -684,6 +703,7 @@ export default function Community() {
     return () => {
       socket.off("message:new", handleMessageNew);
       socket.off("message:read", handleMessageRead);
+      socket.off("conversation:cleared", handleConversationCleared);
       socket.off("message:updated", handleMessageUpdated);
       socket.off("message:deleted", handleMessageDeleted);
       socket.off("message:reaction", handleMessageReaction);
@@ -910,7 +930,7 @@ export default function Community() {
   //  • private group → መውጣት
   //  • 1:1 → ገና አይቻልም ("ለእኔ ብቻ አጥፋ" backend ያስፈልገዋል)፤
   //    ከዚህ በፊት የሐሰት "ተሰረዘ" ይል ነበር (Refresh ሲደረግ ይመለስ ነበር)
-  const handleDeleteChat = async (chatId: string) => {
+  const handleDeleteChat = async (chatId: string, forEveryone = false) => {
     const target = chats.find((c) => c.id === chatId);
     if (!target) return;
 
@@ -926,7 +946,10 @@ export default function Community() {
         await deleteCommunityRequest(accessToken, chatId);
       } else if (target.type === "chat") {
         // 1:1 — ከዝርዝሬ ማጥፋት እና የራሴን ታሪክ ማጽዳት (ሌላኛው ሰው አይነካም)
-        await deleteConversationRequest(accessToken, chatId);
+        const remove = forEveryone
+          ? deleteConversationForEveryoneRequest
+          : deleteConversationRequest;
+        await remove(accessToken, chatId);
       } else {
         // private group — መውጣት (የመጨረሻው አባል ሲወጣ server ውይይቱን ያጠፋል)
         await leaveConversationRequest(accessToken, chatId);

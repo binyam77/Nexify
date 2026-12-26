@@ -154,6 +154,7 @@ export function mapChatMessageToMessage(
     mediaType: mediaTypeToLower(msg.mediaType),
     isEdited: msg.isEdited,
     clientMessageId: msg.clientMessageId ?? undefined,
+    createdAt: msg.createdAt, // የ ✓✓ ስሌት ይህን ይፈልጋል
     // Chat's Message model has no reactions concept — MessageArea.tsx
     // only ever renders reactions for chat.type === "channel", so an
     // absent field here is never actually read for Conversation messages.

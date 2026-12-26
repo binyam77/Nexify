@@ -241,3 +241,13 @@ export function deleteConversationRequest(
     headers: authHeader(accessToken),
   });
 }
+// 1:1 ውይይትን ለሁለቱም ማጥፋት
+export function deleteConversationForEveryoneRequest(
+  accessToken: string,
+  conversationId: string,
+): Promise<void> {
+  return apiClient<void>(`/conversations/${conversationId}/everyone`, {
+    method: "DELETE",
+    headers: authHeader(accessToken),
+  });
+}

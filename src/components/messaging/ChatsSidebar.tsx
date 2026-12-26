@@ -12,7 +12,7 @@ interface ChatsSidebarProps {
   activeChatId: string | null;
   onSelectChat: (chatId: string) => void;
   onCreatePlusClick: () => void;
-  onDeleteChat: (chatId: string) => void;
+  onDeleteChat: (chatId: string, forEveryone?: boolean) => void;
   onJoinChat: (chatId: string) => void;
   onToggleJoin: (chatId: string) => void;
   isLoadingSuggested?: boolean;
@@ -31,8 +31,8 @@ function getConfirmCopy(chat: Chat): {
   if (chat.type === "chat") {
     return {
       title: "Delete this chat?",
-      body: "It will be removed from your list along with its messages. The other person keeps their copy.",
-      action: "Delete",
+      body: "Delete for me keeps the other person's copy. Delete for both permanently erases the messages for both of you.",
+      action: "Delete for me",
     };
   }
   if (
@@ -416,6 +416,17 @@ export default function ChatsSidebar({
                 </button>
               )}
             </div>
+            {confirmDeleteChat.type === "chat" && (
+              <button
+                onClick={() => {
+                  onDeleteChat(confirmDeleteChat.id, true);
+                  setConfirmDeleteChat(null);
+                }}
+                className="mt-3 w-full py-2.5 bg-error hover:bg-error/90 rounded-xl text-xs font-black text-white shadow-md transition-all"
+              >
+                Delete for both
+              </button>
+            )}
           </div>
         </div>
       )}
